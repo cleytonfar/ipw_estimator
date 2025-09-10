@@ -1,0 +1,583 @@
+---
+title: "How to Use Causal Inference with Propensity Score and IPW to Drive Business Value"
+format: 
+  html:
+    embed-resources: true
+    code-fold: true
+execute:
+  cache: true
+  eval: true
+  echo: true
+  warning: false
+  messages: false
+---
+
+
+
+Imagine this: You’ve launched a coupon campaign, and now your dashboard shows a bump in sales. But is this boost because of your campaign—or would those customers have purchased anyway?
+
+In business, measuring the real impact of our actions is often a puzzle. Decisions like launching discounts, rolling out new app features, or structuring affiliate deals depend on knowing what truly moves the needle.
+
+Just comparing averages doesn’t cut it: the kinds of customers who use coupons are probably different from those who don’t, and may have bought regardless. 
+Running a randomized experiment is ideal—but in the real world, it’s rarely possible (how do you make the affiliates randomize coupons?).
+
+So how do we get to the truth buried in our messy, real-world data?
+
+That’s where **Propensity Score** and **Inverse Probability Weighting (IPW)** might save the day.
+
+
+### Propensity Score: Leveling the Playing Field
+
+Propensity score is just the probability of a customer to be treated. 
+The key idea behind the Propensity Score is simple: for each customer, estimate the probability that they would have received the treatment (got the coupon), given their observed characteristics (age, region, spending habits, etc). When you compare treated and untreated customers with similar propensity scores, you get closer to the fairness of a randomized experiment.
+
+Ok. and what about IPW?
+
+### What about IPW: Weighing Your Data for Fair Comparison
+
+There are several ways one can estimate average treatment effects using propensity score. 
+Inverse Probability Weighting (IPW) is one and, probably, the best approach built on propensity scores [Busso, DiNardo, and McCrary (2014)].
+
+IPW works by reweighting the observations using some measure of their propensity scores.
+The key idea is to make the groups “look alike” in terms of their characteristics — so you upweight control users who look like treated users, and vice versa.
+
+Think of it as simulating the balance of a randomized experiment, with the data you have.
+
+and how you apply IPW?. Very simple:
+
+1. Calculate propensity scores using observed covariates, $p(X_i)$;
+1. Calculate the weights for each group using the propensity scores: for treated users, $w_{1i}$, for controls, $w_{0i}$. 
+1. Compute your KPI averages, factoring in these weights.
+
+
+
+
+## Why Does IPW Estimate the Real Causal Effect (ATE)? A Peek Under the Hood
+
+You might be wondering: we've talked about comparing averages with weights, but why does this procedure recover the true causal effect—the Average Treatment Effect (ATE)? It helps to walk through the logic with some math (don’t worry, I’ll keep it as accessible as possible).
+
+It all starts with this simple question: How can we recover the ATE with a simple mean difference? Experiments!!
+
+> Why is that? Because experiments (AB tests) guarantees that $Y^1, Y^0 \perp \!\!\! \perp D$. In other words, customers do not choose to get treated.
+
+Suppose we have an AB test. We can then estimate the ATE as the difference in the average outcomes between treated and control units:
+
+$$
+\widehat{ATE} = E_n(Y | D = 1) - E_n(Y | D = 0)
+$$
+
+That is, average outcome for treated minus average for control.
+
+$$
+\widehat{ATE} = \frac{1}{n_1} \sum_{i: D_i=1} Y_i - \frac{1}{n_0} \sum_{i: D_i=0} Y_i 
+$$
+
+$$
+\widehat{ATE} = \frac{1}{n_1} \sum_{i=1}^n D_iY_i - \frac{1}{n_0} \sum_{i=1}^n (1-D_i)Y_i 
+$$
+$$
+\widehat{ATE} = \frac{\sum_{i=1}^n D_iY_i}{\sum_{i=1}^n D_i}  - \frac{\sum_{i=1}^n (1-D_i)Y_i}{\sum_{i=1}^n (1-D_i)} 
+$$
+$$
+\widehat{ATE} = \frac{n^{-1}  \sum_{i=1}^n D_iY_i}{n^{-1}  \sum_{i=1}^n D_i}  - \frac{n^{-1}  \sum_{i=1}^n (1-D_i)Y_i}{n^{-1}  \sum_{i=1}^n (1-D_i)} 
+$$
+$$
+\widehat{ATE} = \frac{n^{-1}  \sum_{i=1}^n D_iY_i}{p}  - \frac{n^{-1}  \sum_{i=1}^n (1-D_i)Y_i}{1-p} 
+$$ 
+$$
+\widehat{ATE} = \frac{\sum_{i=1}^n \frac{D_iY_i}{p}}{n}  - \frac{\sum_{i=1}^n  \frac{(1-D_i)Y_i}{1-\hat{p}} }{n} 
+$$
+$$
+\widehat{ATE} = E_n\left[ \frac{D_iY_i}{p}\right]  - E_n\left[ \frac{(1-D_i)Y_i}{1-p} \right]
+$$
+What if our treatment depends on the covariates X? No problem, we can make the 
+$p$ a function of $X$. Wait? this is exactly the propensity score!
+
+$$
+\widehat{ATE} = E_n\left[ \frac{D_iY_i}{p(X)}\right]  - E_n\left[ \frac{(1-D_i)Y_i}{1-p(X)} \right]
+$$
+
+
+This is the idea behind the Inverse Probability Weighting (IPW) estimator: each group is weighted by some measure of the inverse of the probability of being in that group.
+
+$$
+\widehat{ATE}_{ipw}  = E_n\left[ \hat{w}_1(D, p(X)) * Y_i \right]  - E_n\left[ \hat{w}_0 (D, p(X)) * Y_i \right] 
+$$
+That's it! The Inverse Probability Weighting (IPW) estimator will recover the 
+same result as the average difference from a experiment, the ATE! Off course, some assumptions must be valid, but we will get there soon. 
+
+One interesting insight is that we can also apply IPW to experiments, specially
+if the AB test is a bit more complex and depends on the covariates (X). For example,
+when you running an experiment and assign units to treatment group based on some
+characteristics.
+
+
+Different choices of weights leads to different estimators:
+
+- **Horvitz-Thompson IPW Estimator**:
+
+$$
+\hat{w}_{1,i}(D, p(X)) = \frac{D_i}{p_i(X)} \quad \text{and} \quad \hat{w}_{0,i}(D, p(X)) = \frac{1-D_i}{1-p_i(X)}
+$$
+
+The HT weights do not necessarily average 1, in finite samples. In practice, this can translate to more variability in the HT estimator.
+
+- **Hájek IPW Estimator**:
+
+$$
+\hat{w}_{1,i}(D, p(X)) = \frac{\frac{D_i}{p_i(X)}}{E_n\left[\frac{D_i}{p_i(X)}\right]} \quad \text{and} \quad \hat{w}_{0,i}(D, p(X)) = \frac{\frac{1-D_i}{1-p_i(X)}}{E_n\left[\frac{1-D_i}{1-p_i(X)}\right]} 
+$$
+
+An important feature is that the weights always average 1, in finite samples. This 
+leads to a more stable estimation.
+
+
+# Identifying Assumptions: What Makes IPW recover ATE?
+
+To estimate the average treatment effect (ATE) using propensity scores and IPW, we rely on two central assumptions. If they don’t hold, our results may be driven by hidden bias rather than true causal impact.
+
+1. **Conditional Independence Assumption (CIA)**
+
+$$
+Y^0, Y^1 \perp \!\!\! \perp D \;\vert\; X
+$$
+
+In plain terms:
+
+After controlling for all observed covariates X, the assignment of treatment (D) is “as good as random.” Put another way, nothing unmeasured is influencing both who gets treated and their outcome.
+
+**Note**: CIA is untestable—we can never know for sure we captured every confounder. But we can look for clues that it’s violated.
+
+1. **Common Support Assumption (CSA)**
+
+$$
+0 < P(D = 1|X) < 1
+$$
+
+This means:
+
+For any set of characteristics X, there are both treated and control individuals present in the data. We’re not trying to compare groups where, for some covariate combination, everyone is either treated or not—no extrapolation outside the support.
+
+## How Can We Check If These Assumptions Hold?
+
+While we can't prove these assumptions, we can search for evidence that they're not obviously violated.
+
+### Checking the Distribution of Propensity Scores
+
+A key step in testing CSA is to visualize where treated and control units fall across the range of estimated propensity scores.
+
+- **CSA violation**: If, for certain scores, only one group is represented (e.g. all treated, no controls), we’re extrapolating and the results can be misleading.
+- **Solution**: Trim or exclude data outside the region of overlap to focus on cases where comparison is fair.
+
+### Checking for Covariate Balance
+
+Assessing balance helps provide evidence for or against the CIA.
+
+After you reweight (or match) using the propensity scores:
+
+- **Compare means**: Are averages of covariates similar between groups?
+- **SMD (Standardized Mean Differences)**: Look for SMD < 0.1 for each variable.
+- **KS (Kolmogorov–Smirnov) tests**: Examine if p-values suggest similarity in distributions.
+- **F-stat of joint regression**: Regress all covariates on treatment status using the reweighted sample, and check for large p-values indicating similarity.
+
+
+**Important:** Balance checks can only flag imbalance (suggesting CIA is violated), but cannot confirm CIA is truly satisfied. They’re necessary but not sufficient.
+
+### Falsification (Placebo) Tests
+
+In practice, this is often the most insightful diagnostic:
+
+Test the treatment’s effect on variables or time periods that should not (and cannot) be influenced by it—e.g. prior purchase, irrelevant product categories.
+If a positive effect is found: It's a red flag. This signals that some hidden bias remains, and CIA is likely violated.
+Like the other checks, falsification tests can only detect violations—they can’t prove the assumptions are met.
+
+---
+
+**Bottom line:**
+
+Diagnostics help you avoid misleading conclusions and make your causal inference robust. While perfect certainty is impossible, transparent evidence and skepticism go a long way—especially when business decisions are on the line.
+
+
+# Simulation Exercise: The Critical Role of Diagnostics in Causal Inference
+
+```{r}
+#| code-summary: "helper functions"
+library(dplyr)
+library(purrr)
+library(stringr)
+library(ggplot2)
+library(cobalt)
+
+simulate_data = function(n = 10000, ate = 10, subset_col = F) {
+  # Simulating covariates
+  coefs = c(-3.356872, -9.026512, -1.217066,  5.238513, -5.572188, -1.126686, -4.336238,  5.069192,  9.107510, 3.233129)
+  p = length(coefs)
+  
+  # simulating data:
+  X <- matrix(rnorm(n * p), nrow = n, ncol = p)
+  colnames(X) <- paste0("X", 1:p)
+  df <- as_tibble(X)
+  
+  # calculating X*Beta: 
+  # columns that have an impact on D:
+  if (subset_col) {
+    idx = seq(1, p, by = 3)
+  } else {
+    idx = seq(1, p, by = 1)
+  }
+  linpred <- as.vector(X[, idx] %*% coefs[idx])
+  # Calculating P(D = 1 | X) = f(X*Beta):
+  p_treat <- 1 / (1 + exp(-linpred))
+  
+  # Determining treatment:
+  D <- rbinom(n, 1, p_treat)
+  # Y: causal effect + other relevant variables
+  Y <- ate * D + X[,3] + 0.8 * X[,7] - 1.1 * X[,10] + rnorm(n)
+  
+  # KPI for falsification test: It only depends on X, not D:
+  Y_fals <- 1.5*X[,4] - 0.7*X[,7] + rnorm(n)
+  # treat column
+  df$D <- D
+  # Dependent column
+  df$Y <- Y
+  # falsification column
+  df$Y_fals <- Y_fals
+  
+  # ordering columns:
+  df = df %>% select(Y, D, everything())
+  
+  return(df)
+}
+
+## - #
+estimate_ipw = function(df, y_col, treat_col, cov_col, trimming=T) {
+
+  # 1. Estimating the propensity score:
+  fml = str_c(treat_col, ' ~ ', str_c(cov_col, collapse = ' + '))
+  ps_model = glm(as.formula(fml), data = df, family = binomial(link='logit'))
+  # add  ps to tbl:
+  df = df %>% 
+    mutate(pscore = predict(ps_model, type='response'))
+  
+  # 2. Trimming obs [Crump et al (2009)]
+  if (trimming) {
+    df = df %>% 
+      filter(between(pscore, .1, .9))
+  }
+  
+  # 2. Estimating ATE IPW:
+  ## weight for treat
+  w1 = df[[treat_col]] / df[['pscore']]
+  w1_n = w1 / mean(w1)
+  ## weight for control
+  w0 = (1 - df[[treat_col]]) / (1 - df[['pscore']])
+  w0_n = w0 / mean(w0)
+  # Hájek IPW ATE estimator:
+  ate_ipw = mean(w1_n*df[[y_col]]) - mean(w0_n*df[[y_col]])
+  ate_ipw
+  
+  # Testing for balancing on observables:
+  
+  # 1. F-test for joint orthogonality
+  fml = str_c(treat_col, ' ~ ', str_c(cov_col, collapse = ' + '))
+  fstat_ = summary(lm(as.formula(fml), data = df, weights = w1_n + w0_n))$fstatistic
+  p_fstat_ = pf(fstat_[[1]], fstat_[[2]], fstat_[[3]], lower.tail = F)
+  
+  # 2. SMD balance:
+  smd_ = bal.tab(
+    df %>% select(all_of(cov_col)),
+    treat = df[[treat_col]], 
+    weights = w1_n + w0_n, 
+    stats = c("mean.diffs"),
+    s.d.denom = 'pooled',
+    un=T, thresholds = c(m=.1)
+  )
+  smd_avg = mean(abs(smd_$Balance$Diff.Adj))
+
+  # returning results
+  list(ate_ipw = ate_ipw, pvalue_balance = p_fstat_, smd_avg=smd_avg)
+}
+```
+
+
+Let’s make things concrete with a simulation, inspired by real business challenges like measuring the effect of coupons or an affiliate marketing push. Here, I’ll walk through several scenarios to illustrate not only how diagnostics work—but why we must interpret them with care, especially balance tests.
+
+We generate synthetic data where the true average treatment effect (ATE) is known (say, 10), and also create a “placebo outcome” with zero true effect. We design treatment assignment with several observable variables (X’s), and run repeated simulations to get a full picture.
+
+**Our goal**: see how well propensity score + IPW recovers the true ATE under different assumptions, and what our diagnostics tell us in each setting.
+
+## Tested Scenarios
+
+1. **All relevant covariates are observed**: We see every variable that influences treatment—our ideal, textbook scenario.
+1. **Observed covariates are a mix**: some matter, some don’t, but we do include all relevant ones. This scenario is more realistic - we have extra variables, but among them, all critical ones are included.
+1. **Some covariates omitted**: Classical omitted variable scenario - we can’t observe everything; one or more crucial variables affecting treatment are missing.
+1. **Observed covariates are a mix, but we’re missing some important ones**: The most common case in practice — we have a few irrelevant variables and some relevant factors for treatment assignment are unobserved.
+
+The first two scenarios we have valid CIA. The last two are examples of CIA being violated. 
+
+In every case, we estimate the ATE, check group balance (using SMDs, joint p-value tests), and evaluate the falsification outcome (which should, in theory, show no effect). Each simulation is repeated many times, so we can study the distributions of all these results.
+
+## Scenario 1: All Covariates Observed
+
+When we include all variables that drive treatment, and our assumptions (CIA and CSA) are satisfied:
+
+- IPW estimates line up almost perfectly with the true ATE.
+- Diagnositics show excellent balance between groups (all SMDs < 0.1, non-significant joint tests).
+- Falsification test: estimated effect is statistically indistinguishable from zero.
+
+```{r}
+sim_cia = vector('list', 1000) 
+for(i in seq_along(sim_cia)) {
+  sim_cia[[i]] = list(
+    Y = estimate_ipw(df = simulate_data(), y_col = 'Y', treat_col = 'D', cov_col = str_c('X', 1:10)),
+    falsification = estimate_ipw(df = simulate_data(), y_col = 'Y_fals', treat_col = 'D', cov_col = str_c('X', 1:10))
+  )   
+}
+
+tibble(ate = sim_cia %>% map('Y') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline( aes(xintercept = 10,color = 'True Effect'), size=1) +
+  geom_vline(
+    aes(xintercept = sim_cia %>% map('Y') %>% map_dbl('ate_ipw') %>% mean, color = 'Average Estimated Effect'),
+    size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of Estimated effect', color = '', y='', x = 'ATE')
+  
+
+tibble(pvalue = sim_cia %>% map('Y') %>% map_dbl('pvalue_balance')) %>% 
+  ggplot(aes(x = pvalue)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(xintercept = .1, color = 'red', size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of p-values of joint orthogonality test', color = '', y='', x = 'ATE')
+
+tibble(smd = sim_cia %>%  map('Y') %>% map_dbl('smd_avg')) %>% 
+  ggplot(aes(x = smd)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = .1, color = 'SMD threshold'), size=1) + 
+  geom_vline(
+    aes(xintercept = sim_cia %>%  map('Y') %>% map_dbl('smd_avg') %>% mean, color = 'average SMD'),
+    size=1
+  ) +
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of SMD values', color = '', y='', x = 'ATE')
+
+# 
+tibble(ate = sim_cia %>% map('falsification') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = 0, color = 'True Effect'), size=1) + 
+  geom_vline(aes(xintercept = sim_cia %>% map('falsification') %>% map_dbl('ate_ipw') %>% mean, color = 'Estimated Effect'), size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of estimaded placebo effects', color = '', y='', x = 'ATE')
+```
+
+**Lesson**: If all theory and diagnostics align, the method works beautifully.
+
+
+## Scenario 2: All Relevant (and Some Irrelevant) Covariates Observed
+
+Now, our covariate set includes all critical variables plus some extra “noise” variables:
+
+- We can still recover the true ATE, just as in Scenario 1.
+- Diagnostics: balance is good; all p-values and SMDs within thresholds.
+- Falsification test: zero effect, as desired.
+
+
+```{r}
+sim_cia2 = vector('list', 1000) 
+for(i in seq_along(sim_cia)) {
+  sim_cia2[[i]] = list(
+    Y = estimate_ipw(df = simulate_data(subset_col = T), y_col = 'Y', treat_col = 'D', cov_col = str_c('X', 1:10)),
+    falsification = estimate_ipw(df = simulate_data(subset_col = T), y_col = 'Y_fals', treat_col = 'D', cov_col = str_c('X', 1:10))
+  )   
+}
+
+
+tibble(ate = sim_cia2 %>% map('Y') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline( aes(xintercept = 10,color = 'True Effect'), size=1) +
+  geom_vline(
+    aes(xintercept = sim_cia2 %>% map('Y') %>% map_dbl('ate_ipw') %>% mean, color = 'Average Estimated Effect'),
+    size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of Estimated effect', color = '', y='', x = 'ATE')
+  
+
+tibble(pvalue = sim_cia2 %>% map('Y') %>% map_dbl('pvalue_balance')) %>% 
+  ggplot(aes(x = pvalue)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(xintercept = .1, color = 'red', size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of p-values of joint orthogonality test', color = '', y='', x = 'ATE')
+
+tibble(smd = sim_cia2 %>%  map('Y') %>% map_dbl('smd_avg')) %>% 
+  ggplot(aes(x = smd)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = .1, color = 'SMD threshold'), size=1) + 
+  geom_vline(
+    aes(xintercept = sim_cia2 %>%  map('Y') %>% map_dbl('smd_avg') %>% mean, color = 'average SMD'),
+    size=1
+  ) +
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of SMD values', color = '', y='', x = 'ATE')
+
+# 
+tibble(ate = sim_cia2 %>% map('falsification') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = 0, color = 'True Effect'), size=1) + 
+  geom_vline(aes(xintercept = sim_cia2 %>% map('falsification') %>% map_dbl('ate_ipw') %>% mean, color = 'Estimated Effect'), size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of estimaded placebo effects', color = '', y='', x = 'ATE')
+```
+
+
+**Lesson**: It’s fine (and typical) to have extra “harmless” variables. The danger lies in missing relevant ones.
+
+
+## Scenario 3: Some Covariates Omitted
+
+Here, one or more key confounders are missing from our model (omitted variable bias):
+
+- Estimated ATE is biased (very).
+- SMD and joint balance tests still look fine! Not good...
+- The big clue: falsification test flagged problem, showing significant (but spurious) “effects” where no effect truly exists.
+
+```{r}
+sim_no_cia = vector('list', 1000) 
+set.seed(10)
+cov_nm = str_c('X', sample(1:10, size=5, replace=F))
+#cov_nm
+for(i in seq_along(sim_no_cia)) {
+  sim_no_cia[[i]] = list(
+    Y = estimate_ipw(df = simulate_data(), y_col = 'Y', treat_col = 'D', cov_col = cov_nm)
+    , falsification = estimate_ipw(df = simulate_data(), y_col = 'Y_fals', treat_col = 'D', cov_col = cov_nm)
+  )
+}
+
+tibble(ate = sim_no_cia %>% map('Y') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline( aes(xintercept = 10,color = 'True Effect'), size=1) +
+  geom_vline(
+    aes(xintercept = sim_no_cia %>% map('Y') %>% map_dbl('ate_ipw') %>% mean, color = 'Average Estimated Effect'),
+    size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of Estimated effect', color = '', y='', x = 'ATE')
+  
+
+tibble(pvalue = sim_no_cia %>% map('Y') %>% map_dbl('pvalue_balance')) %>% 
+  ggplot(aes(x = pvalue)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(xintercept = .1, color = 'red', size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of p-values of joint orthogonality test', color = '', y='', x = 'ATE')
+
+tibble(smd = sim_no_cia %>%  map('Y') %>% map_dbl('smd_avg')) %>% 
+  ggplot(aes(x = smd)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = .1, color = 'SMD threshold'), size=1) + 
+  geom_vline(
+    aes(xintercept = sim_no_cia %>%  map('Y') %>% map_dbl('smd_avg') %>% mean, color = 'average SMD'),
+    size=1
+  ) +
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of SMD values', color = '', y='', x = 'ATE')
+
+# 
+tibble(ate = sim_no_cia %>% map('falsification') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = 0, color = 'True Effect'), size=1) + 
+  geom_vline(aes(xintercept = sim_no_cia %>% map('falsification') %>% map_dbl('ate_ipw') %>% mean, color = 'Estimated Effect'), size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of estimaded placebo effects', color = '', y='', x = 'ATE')
+
+```
+
+
+**Lesson**: Even perfect balance on observed covariates is no guarantee you have the right covariates. Only the falsification step reveals underlying bias.
+
+
+
+## Scenario 4: Partial Information—Mix of Extra and Missing Covariates
+
+This is the most realistic scenario. In practice, we do not know for certain
+which covariates matter. We might include a bunch of variables, but only some of them might matter, some don't. The observed ones that matter might not be sufficient.
+
+Our observed covariates include some but not all of those that matter for treatment.
+
+- Estimated ATE is biased and often far from the truth.
+- SMDs and p-values from balance checks might still pass conventional cutoffs (.1 for SMD), failing to alert us to a problem.
+- Falsification test, however, flags clear bias: estimated placebo effects are distributed well away from zero.
+
+```{r}
+sim_no_cia2 = vector('list', 1000) 
+#set.seed(10)
+cov_nm = str_c('X', sample(1:10, size=5, replace=F))
+for(i in seq_along(sim_no_cia)) {
+  sim_no_cia2[[i]] = list(
+    Y = estimate_ipw(df = simulate_data(subset_col = T), y_col = 'Y', treat_col = 'D', cov_col = cov_nm)
+    , falsification = estimate_ipw(df = simulate_data(subset_col = T), y_col = 'Y_fals', treat_col = 'D', cov_col = cov_nm)
+  )
+}
+
+tibble(ate = sim_no_cia2 %>% map('Y') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline( aes(xintercept = 10,color = 'True Effect'), size=1) +
+  geom_vline(
+    aes(xintercept = sim_no_cia2 %>% map('Y') %>% map_dbl('ate_ipw') %>% mean, color = 'Average Estimated Effect'),
+    size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of Estimated effect', color = '', y='', x = 'ATE')
+  
+
+tibble(pvalue = sim_no_cia2 %>% map('Y') %>% map_dbl('pvalue_balance')) %>% 
+  ggplot(aes(x = pvalue)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(xintercept = .1, color = 'red', size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of p-values of joint orthogonality test', color = '', y='', x = 'ATE')
+
+tibble(smd = sim_no_cia2 %>%  map('Y') %>% map_dbl('smd_avg')) %>% 
+  ggplot(aes(x = smd)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = .1, color = 'SMD threshold'), size=1) + 
+  geom_vline(
+    aes(xintercept = sim_no_cia2 %>%  map('Y') %>% map_dbl('smd_avg') %>% mean, color = 'average SMD'),
+    size=1
+  ) +
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of SMD values', color = '', y='', x = 'ATE')
+
+# 
+tibble(ate = sim_no_cia2 %>% map('falsification') %>% map_dbl('ate_ipw')) %>% 
+  ggplot(aes(x = ate)) + 
+  geom_histogram(colour = 'white', fill = 'gray50') + 
+  geom_vline(aes(xintercept = 0, color = 'True Effect'), size=1) + 
+  geom_vline(aes(xintercept = sim_no_cia2 %>% map('falsification') %>% map_dbl('ate_ipw') %>% mean, color = 'Estimated Effect'), size=1) + 
+  theme_bw(base_size = 15) +
+  labs(title = 'Distribution of estimaded placebo effects', color = '', y='', x = 'ATE')
+```
+
+
+**Lesson**: Balance tests are necessary but not sufficient. You can “pass” balance while missing the true sources of bias. Only robust diagnostics—especially falsification/placebo tests—can help detect this.
+
+
+
+# Conclusion: The Danger of Over-Relying on Balance
+
+This simulation drives home a critical point:
+
+Balance checks can only help rule out problems, not confirm validity. You can observe “good” balance and still have major hidden bias if relevant variables are omitted.
+
+The most dangerous mistake is to claim causal certainty based solely on observed balance. 
+
+Placebo/falsification tests are essential safeguarding tools — if your method finds “effects” where there should be none, it’s a red flag requiring deeper investigation. 
+
+And, in real data, genuine scientific humility is always a virtue. Use diagnostics often, and treat balance results with caution. That’s how you ensure your causal estimates actually deliver business value.
+
